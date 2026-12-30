@@ -4,6 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Inventário Logística</title>
+<meta name="theme-color" content="#0d0d0f">
+<script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js"></script>
 <style>
 :root{--bg:#0d0d0f;--card:#17171b;--gold:#d4a017;--txt:#f2f2f2;--mut:#9a9aa3;--ok:#2e9e5b;--bad:#d64545;--line:#26262c}
 *{box-sizing:border-box;margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
@@ -61,11 +63,15 @@ small{color:var(--mut)}
   <div id="lista"></div>
   <div class="card">
     <strong>Adicionar item</strong>
+    <button onclick="lerCodigo()">📷 Ler código de barras</button>
+    <video id="cam" class="hidden" style="width:100%;border-radius:12px" playsinline></video>
+    <button id="pararCam" class="ghost hidden" onclick="pararCamera()">Parar câmera</button>
     <input id="fSku" placeholder="SKU / código de barras">
     <input id="fNome" placeholder="Produto">
     <div class="row">
       <input id="fEnd" placeholder="Endereço (ex.: A-03-2)">
       <input id="fEsp" type="number" inputmode="numeric" placeholder="Esperado (opcional)">
+      <input id="fUn" placeholder="Unidade (un, cx, kg)" value="un">
     </div>
     <button onclick="addItem()">Adicionar</button>
     <button class="ghost" onclick="document.getElementById('imp').classList.toggle('hidden')">Importar lista (CSV/texto)</button>
@@ -96,7 +102,7 @@ function addItem(){const sku=$('fSku').value.trim(),nome=$('fNome').value.trim()
   if(!sku||!nome)return alert('Preencha SKU e produto.');
   if(inv().itens.some(i=>i.sku===sku))return alert('SKU já existe neste inventário.');
   const esp=$('fEsp').value===''?null:+$('fEsp').value;
-  inv().itens.push({sku,nome,end:$('fEnd').value.trim(),esp,cont:null});
+  inv().itens.push({sku,nome,end:$('fEnd').value.trim(),esp,un:$('fUn').value.trim()||'un',cont:null});
   ['fSku','fNome','fEnd','fEsp'].forEach(id=>$(id).value='');salvar();render();}
 function importar(){let ok=0,dup=0;
   for(const linha of $('impTxt').value.split('\n')){if(!linha.trim())continue;
@@ -112,6 +118,19 @@ function status(it){if(it.cont===null)return['pend','Pendente'];
   if(it.esp===null)return['ok','Contado: '+it.cont];
   const d=it.cont-it.esp;
   return d===0?['ok','✓ Bateu']:['bad',(d<0?'Faltou ':'Sobrou ')+(d>0?'+':'')+d+' un'];}
+let leitor=null;
+async function lerCodigo(){const v=$('cam');v.classList.remove('hidden');$('pararCam').classList.remove('hidden');
+  try{leitor=new ZXing.BrowserMultiFormatReader();
+    const r=await leitor.decodeOnceFromVideoDevice(undefined,'cam');
+    const codigo=r.getText();pararCamera();
+    const it=inv().itens.find(i=>i.sku===codigo);
+    if(it){$('busca').value=codigo;filtro='todos';render();window.scrollTo({top:0,behavior:'smooth'});}
+    else{$('fSku').value=codigo;$('fNome').focus();alert('Código '+codigo+' lido. Complete o cadastro do item.');}
+  }catch(e){pararCamera();alert('Não consegui abrir a câmera. Permita o acesso ou digite o código na mão.');}}
+function pararCamera(){if(leitor)leitor.reset();$('cam').classList.add('hidden');$('pararCam').classList.add('hidden');}
+function recontar(sku){const it=inv().itens.find(i=>i.sku===sku);it.cont=null;salvar();render();}
+function excluir(sku){if(!confirm('Excluir este item?'))return;
+  inv().itens=inv().itens.filter(i=>i.sku!==sku);salvar();render();}
 function render(){
   if(!db.invs.length){novoInv();if(!db.invs.length)return;}
   $('invSel').innerHTML=db.invs.map(i=>`<option value="${i.id}" ${i.id===db.atual?'selected':''}>${i.nome}</option>`).join('');
@@ -135,6 +154,10 @@ function render(){
         onchange="contar('${it.sku}',0,this.value)">
       <button onclick="contar('${it.sku}',1)">+</button>
       <button class="ghost" style="width:64px;font-size:16px" onclick="contar('${it.sku}',10)">+10</button>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <button class="ghost" onclick="recontar('${it.sku}')">Recontar</button>
+      <button class="ghost" onclick="excluir('${it.sku}')">Excluir</button>
     </div></div>`}).join('')||'<div class="card"><small>Nenhum item aqui. Adicione abaixo ou importe uma lista.</small></div>';
 }
 function relatorio(){const itens=inv().itens;
