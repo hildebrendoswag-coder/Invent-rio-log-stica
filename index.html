@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Inventário Logística</title>
+<style>
+:root{--bg:#0d0d0f;--card:#17171b;--gold:#d4a017;--txt:#f2f2f2;--mut:#9a9aa3;--ok:#2e9e5b;--bad:#d64545;--line:#26262c}
+*{box-sizing:border-box;margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+body{background:var(--bg);color:var(--txt);padding:16px;max-width:640px;margin:auto}
+h1{font-size:22px}h1 span{color:var(--gold)}
+.sub{color:var(--mut);font-size:13px;margin:4px 0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+input,select,textarea{width:100%;background:#101014;border:1px solid var(--line);color:var(--txt);border-radius:10px;padding:12px;font-size:16px;margin:4px 0}
+button{background:var(--gold);color:#111;border:0;border-radius:10px;padding:13px 16px;font-size:16px;font-weight:700;cursor:pointer;width:100%;margin:4px 0}
+button.ghost{background:transparent;border:1px solid var(--line);color:var(--txt);font-weight:600}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.item{display:flex;justify-content:space-between;gap:10px;align-items:center}
+.sku{color:var(--gold);font-weight:700;font-size:13px}
+.addr{color:var(--mut);font-size:13px}
+.badge{font-size:12px;font-weight:700;padding:4px 8px;border-radius:99px;white-space:nowrap}
+.ok{background:#12351f;color:#5fd68a}.bad{background:#3a1414;color:#ff8a8a}.pend{background:#2a2a30;color:var(--mut)}
+.count{display:flex;align-items:center;gap:8px}
+.count button{width:56px;height:56px;font-size:26px;padding:0}
+.count input{width:84px;text-align:center;font-size:22px;font-weight:700}
+.bar{height:10px;background:#26262c;border-radius:99px;overflow:hidden;margin:8px 0}
+.bar i{display:block;height:100%;background:var(--gold)}
+.tabs{display:flex;gap:8px;margin:12px 0}.tabs button{flex:1}
+.hidden{display:none}
+small{color:var(--mut)}
+</style>
+</head>
+<body>
+<h1>Inventário <span>Logística</span></h1>
+<p class="sub">Contagem de estoque no celular — rápido, sem papel.</p>
+
+<div class="card">
+  <div class="row">
+    <select id="invSel"></select>
+    <button class="ghost" style="flex:0 0 110px" onclick="novoInv()">+ Novo</button>
+  </div>
+  <div class="bar"><i id="prog" style="width:0%"></i></div>
+  <small id="progTxt"></small>
+</div>
+
+<div class="tabs">
+  <button onclick="aba('contagem')">Contagem</button>
+  <button class="ghost" onclick="aba('relatorio')">Relatório</button>
+</div>
+
+<section id="aba-contagem">
+  <div class="card">
+    <input id="busca" placeholder="Buscar SKU, produto ou endereço…" oninput="render()">
+    <div class="row">
+      <button class="ghost" onclick="filtro='todos';render()">Todos</button>
+      <button class="ghost" onclick="filtro='pend';render()">Pendentes</button>
+      <button class="ghost" onclick="filtro='div';render()">Divergentes</button>
+      <button class="ghost" onclick="filtro='ok';render()">OK</button>
+    </div>
+  </div>
+  <div id="lista"></div>
+  <div class="card">
+    <strong>Adicionar item</strong>
+    <input id="fSku" placeholder="SKU / código de barras">
+    <input id="fNome" placeholder="Produto">
+    <div class="row">
+      <input id="fEnd" placeholder="Endereço (ex.: A-03-2)">
+      <input id="fEsp" type="number" inputmode="numeric" placeholder="Esperado (opcional)">
+    </div>
+    <button onclick="addItem()">Adicionar</button>
+    <button class="ghost" onclick="document.getElementById('imp').classList.toggle('hidden')">Importar lista (CSV/texto)</button>
+    <div id="imp" class="hidden">
+      <textarea id="impTxt" rows="5" placeholder="SKU;Produto;Endereço;Esperado — uma linha por item"></textarea>
+      <button onclick="importar()">Importar</button>
+    </div>
+  </div>
+</section>
+
+<section id="aba-relatorio" class="hidden">
+  <div class="card" id="rel"></div>
+  <button onclick="baixarCSV()">Baixar planilha CSV (Excel)</button>
+  <button class="ghost" onclick="copiarResumo()">Copiar resumo p/ WhatsApp</button>
+</section>
+
+<script>
+let db=JSON.parse(localStorage.getItem('invlog')||'{"invs":[],"atual":null}');
+let filtro='todos';
+const $=id=>document.getElementById(id);
+const salvar=()=>localStorage.setItem('invlog',JSON.stringify(db));
+const inv=()=>db.invs.find(i=>i.id===db.atual);
+function novoInv(){const n=prompt('Nome do inventário (ex.: Corredor A):');if(!n)return;
+  const i={id:Date.now(),nome:n,itens:[]};db.invs.push(i);db.atual=i.id;salvar();render();}
+function aba(a){$('aba-contagem').classList.toggle('hidden',a!=='contagem');
+  $('aba-relatorio').classList.toggle('hidden',a!=='relatorio');if(a==='relatorio')relatorio();}
+function addItem(){const sku=$('fSku').value.trim(),nome=$('fNome').value.trim();
+  if(!sku||!nome)return alert('Preencha SKU e produto.');
+  if(inv().itens.some(i=>i.sku===sku))return alert('SKU já existe neste inventário.');
+  const esp=$('fEsp').value===''?null:+$('fEsp').value;
+  inv().itens.push({sku,nome,end:$('fEnd').value.trim(),esp,cont:null});
+  ['fSku','fNome','fEnd','fEsp'].forEach(id=>$(id).value='');salvar();render();}
+function importar(){let ok=0,dup=0;
+  for(const linha of $('impTxt').value.split('\n')){if(!linha.trim())continue;
+    const p=linha.split(/[;,\t]/).map(s=>s.trim());
+    if(/sku/i.test(p[0]))continue;
+    if(inv().itens.some(i=>i.sku===p[0])){dup++;continue;}
+    inv().itens.push({sku:p[0],nome:p[1]||p[0],end:p[2]||'',esp:p[3]?+p[3]:null,cont:null});ok++;}
+  salvar();render();alert(ok+' itens importados'+(dup?', '+dup+' duplicados pulados':''));}
+function contar(sku,delta,valor){const it=inv().itens.find(i=>i.sku===sku);
+  it.cont=valor!==undefined?(valor===''?null:Math.max(0,+valor)):Math.max(0,(it.cont||0)+delta);
+  salvar();render();}
+function status(it){if(it.cont===null)return['pend','Pendente'];
+  if(it.esp===null)return['ok','Contado: '+it.cont];
+  const d=it.cont-it.esp;
+  return d===0?['ok','✓ Bateu']:['bad',(d<0?'Faltou ':'Sobrou ')+(d>0?'+':'')+d+' un'];}
+function render(){
+  if(!db.invs.length){novoInv();if(!db.invs.length)return;}
+  $('invSel').innerHTML=db.invs.map(i=>`<option value="${i.id}" ${i.id===db.atual?'selected':''}>${i.nome}</option>`).join('');
+  const itens=inv().itens,feitos=itens.filter(i=>i.cont!==null).length;
+  $('prog').style.width=(itens.length?feitos/itens.length*100:0)+'%';
+  $('progTxt').textContent=feitos+' de '+itens.length+' itens contados';
+  const q=$('busca').value.toLowerCase();
+  $('lista').innerHTML=itens.filter(it=>{
+    const[cls]=status(it);
+    if(filtro==='pend'&&cls!=='pend')return false;
+    if(filtro==='div'&&cls!=='bad')return false;
+    if(filtro==='ok'&&cls!=='ok')return false;
+    return (it.sku+' '+it.nome+' '+it.end).toLowerCase().includes(q);
+  }).map(it=>{const[cls,txt]=status(it);return `<div class="card">
+    <div class="item"><div><div class="sku">${it.sku}</div><strong>${it.nome}</strong>
+    <div class="addr">${it.end||''}${it.esp!==null?' · esperado: '+it.esp:''}</div></div>
+    <span class="badge ${cls}">${txt}</span></div>
+    <div class="count" style="margin-top:10px">
+      <button onclick="contar('${it.sku}',-1)">−</button>
+      <input type="number" inputmode="numeric" value="${it.cont??''}" placeholder="0"
+        onchange="contar('${it.sku}',0,this.value)">
+      <button onclick="contar('${it.sku}',1)">+</button>
+      <button class="ghost" style="width:64px;font-size:16px" onclick="contar('${it.sku}',10)">+10</button>
+    </div></div>`}).join('')||'<div class="card"><small>Nenhum item aqui. Adicione abaixo ou importe uma lista.</small></div>';
+}
+function relatorio(){const itens=inv().itens;
+  const div=itens.filter(i=>status(i)[0]==='bad'),pend=itens.filter(i=>i.cont===null);
+  const comEsp=itens.filter(i=>i.esp!==null&&i.cont!==null);
+  const ac=comEsp.length?Math.round(comEsp.filter(i=>i.cont===i.esp).length/comEsp.length*100):null;
+  $('rel').innerHTML=`<strong>${inv().nome}</strong><br>
+    <small>${itens.length} itens · ${itens.length-pend.length} contados · ${div.length} divergências · ${pend.length} pendentes${ac!==null?' · acurácia '+ac+'%':''}</small>
+    ${div.length?'<br><br><strong>Divergências</strong>'+div.map(i=>`<br><small>${i.sku} ${i.nome} (${i.end}): esperado ${i.esp}, contado ${i.cont} (${i.cont-i.esp>0?'+':''}${i.cont-i.esp})</small>`).join(''):''}`;}
+function baixarCSV(){const linhas=[['SKU','Produto','Endereco','Esperado','Contado','Diferenca'],
+  ...inv().itens.map(i=>[i.sku,i.nome,i.end,i.esp??'',i.cont??'',(i.esp!==null&&i.cont!==null)?i.cont-i.esp:''])];
+  const csv=linhas.map(l=>l.join(';')).join('\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv'}));
+  a.download='inventario.csv';a.click();}
+function copiarResumo(){const itens=inv().itens,div=itens.filter(i=>status(i)[0]==='bad');
+  const txt=`Inventário ${inv().nome}: ${itens.filter(i=>i.cont!==null).length}/${itens.length} contados, ${div.length} divergências.`+
+    div.map(i=>`\n• ${i.sku} ${i.nome}: esperado ${i.esp}, contado ${i.cont}`).join('');
+  navigator.clipboard.writeText(txt);alert('Resumo copiado!');}
+$('invSel').onchange=e=>{db.atual=+e.target.value;salvar();render();};
+render();
+</script>
+</body>
+</html>
